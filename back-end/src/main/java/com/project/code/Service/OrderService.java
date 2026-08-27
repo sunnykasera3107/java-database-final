@@ -1,27 +1,111 @@
 package com.project.code.Service;
 
+import java.time.LocalDateTime;
+import java.util.Optional;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import com.project.code.Model.Customer;
+import com.project.code.Model.Inventory;
+import com.project.code.Model.OrderDetails;
+import com.project.code.Model.OrderItem;
+import com.project.code.Model.PlaceOrderRequestDTO;
+import com.project.code.Model.Product;
+import com.project.code.Model.Store;
+import com.project.code.Repo.CustomerRepository;
+import com.project.code.Repo.InventoryRepository;
+import com.project.code.Repo.OrderDetailsRepository;
+import com.project.code.Repo.OrderItemRepository;
+import com.project.code.Repo.ProductRepository;
+import com.project.code.Repo.StoreRepository;
+
+@Service
 public class OrderService {
-// 1. **saveOrder Method**:
-//    - Processes a customer's order, including saving the order details and associated items.
-//    - Parameters: `PlaceOrderRequestDTO placeOrderRequest` (Request data for placing an order)
-//    - Return Type: `void` (This method doesn't return anything, it just processes the order)
+    
+    @Autowired
+    private ProductRepository productRepository;
 
-// 2. **Retrieve or Create the Customer**:
-//    - Check if the customer exists by their email using `findByEmail`.
-//    - If the customer exists, use the existing customer; otherwise, create and save a new customer using `customerRepository.save()`.
+    @Autowired
+    private InventoryRepository inventoryRepository;
 
-// 3. **Retrieve the Store**:
-//    - Fetch the store by ID from `storeRepository`.
-//    - If the store doesn't exist, throw an exception. Use `storeRepository.findById()`.
+    @Autowired
+    private CustomerRepository customerRepository;
 
-// 4. **Create OrderDetails**:
-//    - Create a new `OrderDetails` object and set customer, store, total price, and the current timestamp.
-//    - Set the order date using `java.time.LocalDateTime.now()` and save the order with `orderDetailsRepository.save()`.
+    @Autowired
+    private StoreRepository storeRepository;
 
-// 5. **Create and Save OrderItems**:
-//    - For each product purchased, find the corresponding inventory, update stock levels, and save the changes using `inventoryRepository.save()`.
-//    - Create and save `OrderItem` for each product and associate it with the `OrderDetails` using `orderItemRepository.save()`.
+    @Autowired
+    private OrderDetailsRepository orderDetailsRepository;
 
+    @Autowired
+    private OrderItemRepository orderItemRepository;
+
+    public void saveOrder(PlaceOrderRequestDTO placeOrderRequestDTO) {
+        Customer customer = getOrCreateCustomer(
+            placeOrderRequestDTO.getCustomerEmail(), 
+            placeOrderRequestDTO.getCustomerName(),
+            placeOrderRequestDTO.getCustomerPhone()
+        );
+
+        Store store = getStore(placeOrderRequestDTO.getStoreId());
+
+        OrderDetails orderDetails = new OrderDetails(
+            customer,
+            store,
+            placeOrderRequestDTO.getTotalPrice(),
+            LocalDateTime.parse(placeOrderRequestDTO.getDatetime())
+        );
+
+        OrderDetails order = orderDetailsRepository.save(orderDetails);
+
+        placeOrderRequestDTO.getPurchaseProduct().forEach(
+            (item) -> {
+                Product product = productRepository
+                    .findById(item.getId())
+                    .orElseThrow(
+                        () -> new RuntimeException("Product not found")
+                    );
+                Inventory inventory = inventoryRepository.findByProductIdandStoreId(
+                    product.getId(), 
+                    store.getId()
+                );
+
+                inventory.setStockLevel(inventory.getStockLevel() - item.getQuantity());
+                inventoryRepository.save(inventory);
+
+                OrderItem orderItem = new OrderItem(
+                    order, 
+                    product, 
+                    item.getQuantity(),
+                    item.getPrice()
+                );
+
+                orderItemRepository.save(orderItem);
+            }
+        );
+
+
+    }
+
+    public Customer getOrCreateCustomer(String email, String name, String phone) {
+        return customerRepository
+            .findByEmail(email)
+            .orElseGet(() -> {
+                Customer newCustomer = new Customer();
+                newCustomer.setName(name);
+                newCustomer.setEmail(email);
+                newCustomer.setPhone(phone);
+                return customerRepository.save(newCustomer);
+            });
+    }
+
+    public Store getStore(Long storeId) {
+        return storeRepository
+            .findById(storeId)
+            .orElseThrow(
+                () -> new RuntimeException("Store not found")
+            );
+    }
    
 }
